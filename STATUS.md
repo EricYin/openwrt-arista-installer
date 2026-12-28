@@ -1,6 +1,6 @@
 # Status
 
-Generated 2026-12-27 08:34 UTC from the releases, the field updater, the OpenWrt pull
+Generated 2026-12-28 03:48 UTC from the releases, the field updater, the OpenWrt pull
 requests and the port's bug ledger. Every build here is OpenWrt main
 (Linux 6.18) with this port's patches (162 of them in build 287).
 
@@ -13,7 +13,7 @@ requests and the port's bug ledger. Every build here is OpenWrt main
 | Field installs proven on real units | `████████░░` 75% | 9 of 12: C-230, C-260, C-360, W-318, W-118, C-200, C-130, O-105, C-460 |
 | Device support submitted to OpenWrt | `█████░░░░░` 50% | 6 of 12 pull requests; the C-130 and C-330 are other authors' devices |
 | Device support merged into OpenWrt | `░░░░░░░░░░` 0% | 0 of 12; the pull requests are waiting for review |
-| Known issues resolved | `███████░░░` 74% | 207 of 280 in the port's bug ledger ([below](#known-issues)) |
+| Known issues resolved | `███████░░░` 73% | 207 of 283 in the port's bug ledger ([below](#known-issues)) |
 
 Done for all 12 models (C-230, C-260, C-250, C-360, W-318, W-118, C-200, C-130, O-105, C-460, O-435, C-330): published images.
 
@@ -30,8 +30,8 @@ From build 57 on, a unit names its build: `grep DISTRIB_DESCRIPTION
 | [286](https://github.com/WiFiGUY512/openwrt-arista-installer/releases/tag/v2026.10.17.1-286-g07493f1) | 2026-12-24 | testing | C-330 | A new model, the Arista C-330 (Wi-Fi 6E: IPQ6010 with two QCN9074 6 GHz cards), ported by Zigi, C-330 images only, for the review of that port: not yet started on a unit, the network installer does not support it yet, and going back to Arista is untested. |
 | [285](https://github.com/WiFiGUY512/openwrt-arista-installer/releases/tag/v2026.10.17.1-285-g7444cfe) | 2026-12-26 | testing, replaced by 287 | C-230, C-260, C-250, C-360, W-318, W-118, C-200, C-130, O-105, C-460 | ten models; a C-460 radio crash no longer restarts the AP |
 | [284](https://github.com/WiFiGUY512/openwrt-arista-installer/releases/tag/v2026.10.17.1-284-g2178a9b) | 2026-12-25 | testing, replaced by 287 | C-230, C-260, C-250, C-360, W-318, W-118, C-200, C-130, O-105, C-460 | ten models; Bluetooth without Arista's file; more radio crash recovery; right retry counters |
-| [280](https://github.com/WiFiGUY512/openwrt-arista-installer/releases/tag/v2026.10.17.1-280-ge84e7d9) | 2026-12-22 | testing | O-435 | Arista O-435 images only, for testing: the radios' board data is in the image, the same data the test images ran in memory on one unit. Replaces 278, whose Wi-Fi does not start. Not yet installed on a unit. |
-| [278](https://github.com/WiFiGUY512/openwrt-arista-installer/releases/tag/v2026.10.17.1-278-g697bc2a) | 2026-12-22 | testing, replaced by 280 | O-435 | A new model, the Arista O-435 (outdoor Wi-Fi 7: IPQ5332 with two QCN9224 cards), O-435 images only, for testing: all three bands, both Ethernet ports, the LEDs and the reset button worked on test images run in memory on one unit; not yet installed on a unit. Do not install it: its Wi-Fi does not start; use 280. |
+| [280](https://github.com/WiFiGUY512/openwrt-arista-installer/releases/tag/v2026.10.17.1-280-ge84e7d9) | 2026-12-22 | withdrawn, do not install | O-435 | Arista O-435 images only, for testing: the radios' board data is in the image, the same data the test images ran in memory on one unit. Do not install it: on an installed unit it stops during startup, before Ethernet and Wi-Fi are up. A fixed build is being made. |
+| [278](https://github.com/WiFiGUY512/openwrt-arista-installer/releases/tag/v2026.10.17.1-278-g697bc2a) | 2026-12-22 | withdrawn, do not install | O-435 | A new model, the Arista O-435 (outdoor Wi-Fi 7: IPQ5332 with two QCN9224 cards), O-435 images only, for testing: all three bands, both Ethernet ports, the LEDs and the reset button worked on test images run in memory on one unit; not yet installed on a unit. Do not install it: its Wi-Fi does not start. |
 | **[274](https://github.com/WiFiGUY512/openwrt-arista-installer/releases/tag/v2026.10.17.1-274-g611f42c)** | 2026-12-17 | **stable** | C-230, C-260, C-250, C-360, W-318, W-118, C-200, C-130, O-105, C-460 | A new model, the Arista C-250 (the C-260's board with two 2.5 GbE ports): all three radios with Arista's board data from the AP's own Arista system, airscan on its scan radio, Bluetooth, Arista's PoE power policy; installs as the C-260 does. All ten models. |
 | [271](https://github.com/WiFiGUY512/openwrt-arista-installer/releases/tag/v2026.10.17.1-271-g810ffc1) | 2026-12-14 | stable, replaced by 274 | C-230, C-260, C-360, W-318, W-118, C-200, C-130, O-105, C-460 | nine models; newer OpenWrt base; radios recover from firmware crashes under load; C-460 channel-switch fix |
 | [270](https://github.com/WiFiGUY512/openwrt-arista-installer/releases/tag/v2026.10.17.1-270-g6399972) | 2026-12-14 | testing, replaced by 287 | C-230, C-260, C-360, W-318, W-118, C-200, C-130, O-105, C-460 | all nine models; the C-260 installs over Arista 8.9.0; logread and apk fixes |
@@ -97,7 +97,8 @@ then installs OpenWrt or puts Arista's firmware back.
 
 - **Stable channel** (default): the newest non-test release that carries the
   AP's model. Today that is build 274.
-  A model with no stable build yet gets its newest testing build instead (the O-435).
+  A model with no stable build yet gets its newest testing build instead.
+  There is no build to install for the O-435 right now: its builds are withdrawn.
 - **Testing channel** (`--channel testing`): pre-releases too. Today that is
   build 287 (build 280 for the O-435).
 - A run in a terminal asks which build to install: `stable`, `latest`, or a
@@ -139,9 +140,9 @@ anything Arista worked around instead of fixing.
 |---|---:|
 | Fixed in published images | 160 |
 | Closed: a hardware or firmware limit, by design, or not this port's to fix | 47 |
-| Open: seen on OpenWrt, or being worked on | 60 |
+| Open: seen on OpenWrt, or being worked on | 63 |
 | Open: suspected only, from Arista's own workarounds and public release notes, not yet seen on OpenWrt | 13 |
-| **Total** | **280** |
+| **Total** | **283** |
 
 Limits worth knowing before you install:
 

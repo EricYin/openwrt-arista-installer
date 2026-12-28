@@ -406,6 +406,12 @@ def list_releases(channel="stable"):
     return rels
 
 
+def withdrawn(rel):
+    """Whether the maintainer took a release back: its title says DO NOT INSTALL.
+    No run picks or offers one; only --tag with its full name still takes it."""
+    return "do not install" in (rel.get("name") or "").lower()
+
+
 def release_index(rel):
     """A release's index.json, or None for one published before there was one."""
     tag = rel["tag_name"]
@@ -449,7 +455,7 @@ def pick_release(models, channel=None):
       channel stable    accepted only
       channel testing   the newest of either
     The second value is a testing release newer than the one picked, if any."""
-    rels = list_releases("testing")
+    rels = [r for r in list_releases("testing") if not withdrawn(r)]
     newest = next((r for r in rels if release_carries(r, models)), None)
     if channel == "testing":
         return newest, None
@@ -488,6 +494,8 @@ def fetch_release(tag, models, cache, channel="stable"):
     d = os.path.join(cache, tag)
     os.makedirs(d, exist_ok=True)
     say("Release %s%s" % (tag, "  (testing build)" if rel.get("prerelease") else ""))
+    if withdrawn(rel):
+        say("  WARNING: this build was taken back.  Its page says: %s" % rel.get("name"))
     global PICKED
     PICKED = {"tag": tag, "testing": bool(rel.get("prerelease")),
               "published": (rel.get("published_at") or "")[:10]}
@@ -538,7 +546,7 @@ def list_cmd():
         have = [MODELS[x]["name"] for x in sorted(MODELS) if release_carries(r, [x])]
         tell("  %-32s %s  %-28s%s%s" % (
             r["tag_name"], (r.get("published_at") or "")[:10], ", ".join(have) or "(none of these models)",
-            "  [testing]" if r.get("prerelease") else "",
+            "  [DO NOT INSTALL]" if withdrawn(r) else "  [testing]" if r.get("prerelease") else "",
             "" if release_index(r) is not None else "  (no index; by file name)"))
 
 
@@ -5322,7 +5330,7 @@ def choose_build(model, rel):
     when every answer is the same build (the C-460 has one): every model is asked
     the same way.  Enter takes the default (what an unattended run takes)."""
     try:
-        rels = list_releases("testing")
+        rels = [r for r in list_releases("testing") if not withdrawn(r)]
         carry, seen = [], {}
 
         def has(r):
