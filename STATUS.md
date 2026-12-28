@@ -91,8 +91,8 @@ From build 57 on, a unit names its build: `grep DISTRIB_DESCRIPTION
 
 ## The field updater: `arista-field.py`
 
-[`install/arista-field.py`](install/README.md), last changed 2026-12-22 (commit
-`771c4fa`), needs no console cable: it checks the AP, saves its whole flash,
+[`install/arista-field.py`](install/README.md), last changed 2026-12-28 (commit
+`22a2710`), needs no console cable: it checks the AP, saves its whole flash,
 then installs OpenWrt or puts Arista's firmware back.
 
 - **Stable channel** (default): the newest non-test release that carries the
@@ -100,7 +100,7 @@ then installs OpenWrt or puts Arista's firmware back.
   A model with no stable build yet gets its newest testing build instead.
   There is no build to install for the O-435 right now: its builds are withdrawn.
 - **Testing channel** (`--channel testing`): pre-releases too. Today that is
-  build 287 (build 280 for the O-435).
+  build 287.
 - A run in a terminal asks which build to install: `stable`, `latest`, or a
   build number. `--tag`, `--channel`, `--yes` and `--offline` skip the question.
 - It boots the FIT configuration it finds in the image rather than a fixed
