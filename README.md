@@ -46,6 +46,22 @@ will see, what it needs, and what to do if it stops.
 
 ## After the install: run them as one Wi-Fi system
 
+**Optional: let a new AP announce itself to Aeolus.** If the AP is on the same
+network as your Aeolus manager, or on a subnet the manager knows, skip this: the
+manager finds it without help. Anywhere else, install the small `aeolus-find`
+package. The AP then tells the manager it is there and shows up under New APs.
+It only announces, never joins by itself, and stops once the AP has a manager.
+It finds the manager by the DNS name `aeolus`. From a PC (the AP needs no
+internet), with the AP's address in place of `192.168.1.1`:
+
+```
+curl -LO https://github.com/WiFiGUY512/aeolus/releases/latest/download/aeolus-find.apk
+curl -LO https://github.com/WiFiGUY512/aeolus/releases/latest/download/SHA256SUMS
+sha256sum --ignore-missing -c SHA256SUMS
+scp -O aeolus-find.apk root@192.168.1.1:/tmp/
+ssh root@192.168.1.1 apk add --allow-untrusted --no-network /tmp/aeolus-find.apk
+```
+
 Each AP is now an ordinary OpenWrt device, set up one at a time in its own web
 page. To run several together, use [Aeolus](https://github.com/WiFiGUY512/aeolus),
 a free manager for OpenWrt access points made alongside this port. With it you
