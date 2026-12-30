@@ -243,7 +243,10 @@ Notes that matter for the C-260:
   `/tmp/offline` guard, so that C-230 failure mode does not exist on it. (The
   tool prefers the CLI's `radartool` command, which is not an eval at all; the
   wizard above is the fallback, and the only unit seen without radartool is the
-  C-230 at 8.9.0.) Its
+  C-230 at 8.9.0. On Arista 16.1 to 19.0 the CLI's `iperf3` command is a third
+  way in: it asks for its arguments and passes the line to a shell unquoted. It
+  is tried after radartool, and alone on 16.1.0-51.7 and later 16.1.0-51 builds,
+  where radartool's parameters are quoted.) Its
   `version` command prints what this tool parses (`The device model is C-260.`,
   `Device Build: [...]`), so the model is read, not asked for.
 - **Status.** Proven on a C-260 (Arista 11.0.1-49.8): backup, install and

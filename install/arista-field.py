@@ -1692,6 +1692,16 @@ class ShellNotReady(Exception):
     that reboot and try again, not to give up."""
 
 
+class WizardDetached(ShellNotReady):
+    """Arista answered 'Upgrade has started' and returned to its prompt.
+
+    That answer is the mark of the detached launch (see url_form_dead): the
+    upgrade script runs in its own session with no terminal, so whatever the
+    source asked for, no shell can come back to this one.  The script runs on as
+    an upgrade from nothing, gives up, and the AP may restart.  A second try
+    ends the same way and costs a second restart, so connect() does not retry."""
+
+
 def wait_reboot(host, up_to=300):
     """Wait for the AP to go down and come back (its own helper reboots it)."""
     m.say("  waiting for the AP to restart itself (up to %d s)" % up_to)
@@ -1717,6 +1727,15 @@ def connect(host, user=None, password=None):
     for attempt in (1, 2):
         try:
             return _connect_once(host, user, password)
+        except WizardDetached as e:
+            m.say("")
+            m.die("this firmware starts its upgrade in the background, with no terminal, so\n"
+                  "the way in through 'upgrade' cannot hand a root shell back, and trying again\n"
+                  "would end the same way.  The upgrade it started has no server to fetch from\n"
+                  "and gives up by itself; the AP may restart once in the next few minutes.\n"
+                  "Nothing was written to it.  The console cable does not need a way in:\n"
+                  "  python arista-field.py --serial PORT\n"
+                  "If you open an issue, attach the log file: it names this firmware build.")
         except ShellNotReady as e:
             m.say("")
             m.say("  The upgrade was accepted but the shell never came back.")
@@ -1773,6 +1792,58 @@ def _try_radartool(pty, host, payload):
     mk2 = pty.mark()
     pty.send("id")
     if not pty.wait(r"uid=0", 10, mark=mk2):
+        return False
+    return True
+
+
+IPERF3_PROMPT = r"Enter iperf3 input arguments"
+# What is typed at that prompt.  No ';' (the one character the CLI refuses
+# there), no space, and no reliance on iperf3 itself: '-v' prints its version
+# and ends, in the background, and the shell is the foreground command.
+IPERF3_LINE = "-v&sh"
+
+
+def _try_iperf3(pty, host, payload):
+    """A root shell out of the config CLI's iperf3 command.
+
+    Read offline in the CLI of 16.1.0-51.6, 16.1.0-51.7 and 18.2.0-36
+    (2026-12-29): 'iperf3' takes no arguments, prints "Enter iperf3 input
+    arguments:", reads one line, refuses it only for a ';' or a -F/--file
+    word, and runs "iperf3 <line>" through /bin/sh -c in the session (the same
+    fork_exec radartool goes through), with the line not quoted.  So a line
+    that ends in '&sh' leaves a BusyBox ash on this terminal, as root.
+
+    This is the way in on 16.1.0-51.7 and later builds of that line, where
+    radartool's parameters are quoted (B246), and the second one tried on
+    every Arista 16.1 to 19.0 build.  The maintainer reports it on 16.1 to
+    19.0 (2026-12-30); no run of this tool with it on a unit is logged yet.
+    A build that quotes the line, or has no
+    such prompt (11.x has no iperf3 command; 20.0 takes 'iperf3 server' and
+    'iperf3 client'), answers with an error and its own prompt: nothing
+    starts, nothing restarts, and the next way in is tried.  As with
+    radartool, the ash banner is the proof, and nothing else is typed
+    without it.
+    """
+    say("  asking the iperf3 command for a shell (its arguments reach a shell).")
+    mk = pty.mark()
+    pty.send("iperf3")
+    got = pty.wait(r"(%s)|(Invalid command)|(Invalid argument)|(Missing argument)|"
+                   r"(Missing parameter)|(not found)|(failsafe mode)" % IPERF3_PROMPT, 20, mark=mk)
+    if not got or not got.group(1):
+        note("no iperf3 prompt here (%s)."
+             % (got.group(0).strip()[:40] if got else "no answer"))
+        return False
+    mk2 = pty.mark()
+    pty.send(IPERF3_LINE)
+    got = pty.wait(r"(built-in shell \(ash\))|(Invalid character)|(Invalid input)|(%s)"
+                   % SHELL_PAT, 30, mark=mk2)
+    if not got or not got.group(1):
+        note("the iperf3 prompt gave no shell (%s)."
+             % (got.group(0).strip()[:40] if got else "no answer"))
+        return False
+    mk3 = pty.mark()
+    pty.send("id")
+    if not pty.wait(r"uid=0", 10, mark=mk3):
         return False
     return True
 
@@ -1879,6 +1950,11 @@ def _upgrade_wizard(pty, host, payload):
         # unit yet, and on a C-200 on 13.0.0-67.10 it started a real upgrade
         # from nothing (2026-12-07).  So radartool has its turn first.
         raise EchoWizard("this build's 'upgrade' echoes its source instead of reading one")
+    if _URL_FORM_DEAD:
+        # Continue? was declined: nothing has started and the config shell is back.
+        raise MethodFailed("this firmware starts its upgrade in the background, with no "
+            "terminal, so 'upgrade url' cannot hand a shell back.  It was not typed: it "
+            "would only start an upgrade from nothing and restart the AP.")
     line = "upgrade url %s" % payload
     say("  This build echoes the upgrade source instead of reading one, so it is")
     say("  passed as 'upgrade url <source>'; the echo line has to show this host")
@@ -1922,6 +1998,9 @@ class EchoWizard(MethodFailed):
 # Whether the echo-style wizard may go on to 'upgrade url <source>'.  Set by
 # get_root_shell: only once radartool has had its turn.
 _URL_FORM_OK = False
+# And whether that form is known to be dead on this firmware (url_form_dead):
+# then it is not typed even as the last resort.
+_URL_FORM_DEAD = False
 
 
 ROOT_METHOD_USED = None
@@ -1950,9 +2029,9 @@ def _try_upgrade(pty, host, payload):
     time.sleep(10)
     said = pty.since(mk0)
     if "Upgrade has started" in said:
-        raise ShellNotReady("Arista started an upgrade from a source it never read: "
-                            "the injected command did not run, so no root shell was "
-                            "handed back.  Nothing was written to this AP.")
+        raise WizardDetached("Arista started its upgrade in the background, with no "
+                             "terminal, so no root shell could be handed back.  Nothing "
+                             "was written to this AP.")
     out, rc = pty.run("id", 120)
     if "uid=0" not in out:
         raise ShellNotReady(out[-300:] or "(no output)")
@@ -1964,12 +2043,21 @@ def _try_upgrade(pty, host, payload):
 # raises ShellNotReady when the AP is restarting itself (connect() retries).
 ROOT_METHODS = (
     ("radartool", "radartool", _try_radartool),
+    ("iperf3", "the iperf3 command", _try_iperf3),
     ("upgrade", "Arista's upgrade wizard", _try_upgrade),
 )
 
 
-def get_root_shell(pty, host, payload, model):
+def get_root_shell(pty, host, payload, model, fw=None):
     """Try each way in, in this model's order, and say which one worked.
+
+    fw is the Arista firmware string when it was read.  It decides one thing:
+    whether the echo wizard's 'upgrade url' form may be typed at all
+    (url_form_dead: not on 13.x and later, where the upgrade runs detached).
+
+
+    On Arista 16.1 to 19.0 the iperf3 command is tried after radartool, and
+    alone on 16.1.0-51.7 and later builds of that line (arista16_closed).
 
     radartool comes first everywhere: it is a documented CLI command whose
     arguments reach a shell, rather than an eval inside a download path.  A
@@ -1979,8 +2067,19 @@ def get_root_shell(pty, host, payload, model):
     the newer kind (it echoes its source, EchoWizard), radartool is tried before
     the wizard's 'upgrade url' form on every model.
     """
-    global ROOT_METHOD_USED, _URL_FORM_OK
+    global ROOT_METHOD_USED, _URL_FORM_OK, _URL_FORM_DEAD
+    _URL_FORM_DEAD = url_form_dead(fw)
     order = list(MODELS.get(model, {}).get("root_order") or ("radartool", "upgrade"))
+    major = arista_major(fw)
+    if arista16_closed(fw):
+        # radartool's parameters are quoted and the wizard would only restart
+        # the AP: the iperf3 command is the one way in worth typing.
+        order = ["iperf3"]
+    elif major is not None and 16 <= major <= 19 and "iperf3" not in order:
+        # Arista 16.1 to 19.0 have the iperf3 prompt: after radartool, and
+        # before the wizard, whose failure can cost the AP a restart.
+        at = order.index("radartool") + 1 if "radartool" in order else 0
+        order.insert(at, "iperf3")
     by_id = {m[0]: m for m in ROOT_METHODS}
     failures = []
     tried = []
@@ -1999,14 +2098,15 @@ def get_root_shell(pty, host, payload, model):
                 ROOT_METHOD_USED = mid
                 say("  root shell via %s." % label)
                 return mid
+            failures.append((label, "it gave no root shell"))
         except EchoWizard as e:
             # A model whose older firmware has no radartool puts the wizard
             # first (the C-200 and C-230), or has only the wizard (the W-118
             # and O-105).  This unit's firmware is a newer kind: radartool
             # next, then the wizard's url form as the last thing tried.
             note("%s: %s; trying radartool first." % (label, e))
-            order[i:] = ["radartool", "upgrade"] + [x for x in order[i:]
-                                                    if x not in ("radartool", "upgrade")]
+            rest = [x for x in order[i:] if x not in ("radartool", "upgrade")]
+            order[i:] = ["radartool"] + rest + ["upgrade"]
             continue                       # the config shell is already back
         except MethodFailed as e:
             note("%s: %s" % (label, e))
@@ -2014,9 +2114,13 @@ def get_root_shell(pty, host, payload, model):
         if not _cli_back(pty):
             failures.append((label, "the config shell did not come back afterwards"))
             break
+    if arista16_closed(fw):
+        die(arista16_words(fw), hint="Nothing was written; the AP is as it was.")
     detail = "\n".join("  %s: %s" % (l, r) for l, r in failures) or "  (no method ran)"
-    die("none of the ways in worked on this build (%s):\n%s"
-        % (MODELS[model]["name"], detail))
+    die("none of the ways in worked on this build (%s%s):\n%s\n"
+        "Nothing was written.  The console cable does not need a way in:\n"
+        "  python arista-field.py --serial PORT"
+        % (MODELS[model]["name"], ", Arista %s" % fw if fw else "", detail))
 
 
 def _connect_once(host, user=None, password=None):
@@ -2110,6 +2214,9 @@ def _connect_once(host, user=None, password=None):
     if major == 21:
         note("Arista 21 has not been tried with this tool; it stops before writing anything "
              "if the way in or a check fails.")
+    # 16.1.0-51.7 and later builds of that line quote radartool's parameters, and
+    # their upgrade runs detached (B246).  get_root_shell tries only the iperf3
+    # command on them, which restarts nothing when it fails.
     # Arista's failure detector puts an AP into failsafe after >5 warm boots in
     # 30 min (a C-460 test series did, 2026-11-13): it resets the AP config to
     # factory defaults, and the CLI then refuses radartool's shell.  Older builds
@@ -2123,7 +2230,7 @@ def _connect_once(host, user=None, password=None):
               "reboots).  Nothing was written.")
     payload = "http://%s/;sh</dev/tty>/dev/tty;" % host
     try:
-        get_root_shell(pty, host, payload, model)
+        get_root_shell(pty, host, payload, model, fw)
     except ShellNotReady:
         # Dropping the session is what makes Arista's helper give up and restart
         # the AP, which is the only way out of that state without hands.
@@ -5578,6 +5685,60 @@ def arista_major(fw):
     return int(mm.group(1)) if mm else None
 
 
+def arista_build(fw):
+    """(16, 1, 0, 51, 7) from '16.1.0-51.7' or '[16.1.0-51.7]'; as many numbers
+    as the string leads with; None when it has no version at its start."""
+    mm = re.match(r"\s*\[?(\d+)\.(\d+)(?:\.(\d+))?(?:-(\d+))?(?:\.(\d+))?", fw or "")
+    if not mm:
+        return None
+    return tuple(int(x) for x in mm.groups() if x is not None)
+
+
+# ---- Arista 16.1.0-51.7 and later builds of 16.1.0-51 (B246) ----------------
+# Read offline from a user's firmware copy holding both sides (2026-12-29): the
+# CLI of 16.1.0-51.7 (built 2024-06-06) puts radartool's parameters in single
+# quotes ("/tmp/tools/radartool -i %s '%s'"), where 51.6 (2024-04-23) did not.
+# Nothing else in the CLI changed between the two but the same quoting in 'top'.
+# Three users' units got no root shell: a C-260 on 51.7, and a C-360 and a
+# C-260 on 51.703 (no copy of .703 was read; its upgrade log shows the detached
+# upgrade below).  The quoting went into this maintenance line only: 18.2.0-36 and
+# 20.0.0-179, built later, do not have it, and 22 has it again.  A later build
+# of the same line is taken to keep the fix.
+def arista16_closed(fw):
+    b = arista_build(fw)
+    return bool(b and len(b) >= 5 and b[:4] == (16, 1, 0, 51) and b[4] >= 7)
+
+
+def arista16_words(fw):
+    return ("this AP runs Arista %s.  From 16.1.0-51.7 on, Arista's 16.1.0 builds closed\n"
+            "the first way in this installer uses over the network, and the second one,\n"
+            "through the iperf3 command, gave no root shell on this unit.  Nothing was\n"
+            "started or restarted on the AP.  If you open an issue, attach the log file.\n"
+            "It installs over the console cable instead:\n"
+            "  python arista-field.py --serial PORT\n"
+            "saves the AP's whole flash to this PC first, then installs OpenWrt; add\n"
+            "--backup-only to only save it.  The console only steers: the AP's network\n"
+            "port still has to be on this PC's network." % fw)
+
+
+# ---- 'upgrade url <source>' on firmware that starts its upgrade detached ----
+# From Arista 16.1 on (read in the CLI of 16.1.0-51.6, 16.1.0-51.7, 18.2.0-36
+# and 20.0.0-179) 'upgrade' starts prep_upgrade.sh with fork_execd: fork,
+# setsid(), fork, /bin/sh -c, the line ending "&> /dev/null &".  The source
+# still reaches the script's eval, as root, but the script has no controlling
+# terminal, so the shell it is asked for cannot open /dev/tty and ends at once
+# ("eval: line 486: can't open /dev/tty: No such device or address", installer
+# issue #2).  The script then runs on as a real upgrade from a server that is
+# not there, and the AP is off the air for about two and a half minutes.  So on
+# these builds the url form cannot work and is not typed.  13.0.0 is counted
+# with them on what it did (a C-200, B249: "Upgrade has started", no shell,
+# twice); no copy of it was read.  11.x runs the script in the session
+# (fork_exec), and its wizard reads a server prompt: that one stays as it is.
+def url_form_dead(fw):
+    major = arista_major(fw)
+    return major is not None and major >= 13
+
+
 def arista22_words(fw):
     return ("this AP runs Arista %s, and Arista 22 closed the way in this installer uses\n"
             "over the network.  On APs with secure boot its boot loader also starts only\n"
@@ -6170,7 +6331,10 @@ def serial_refused(con, run, model, mac, prefix, interactive, mk):
         fw = parse_device_info(text or "")["firmware"] or "?"
         major = arista_major(fw)
         tell("Done.  This %s runs Arista %s from slot %d, at %s." % (MODELS[model]["name"], fw, other, ip))
-        if major is not None and major <= 20:
+        if arista16_closed(fw):
+            tell("On this build the tool's network way in goes through the iperf3 command")
+            tell("(--backup-only saves it); the console cable (--serial) works as well.")
+        elif major is not None and major <= 20:
             tell("This tool's network way in works on it again (--backup-only saves it), but the")
             tell("boot loader is still Arista 22's: installing OpenWrt waits for an Arista downgrade.")
         else:
