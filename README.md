@@ -51,7 +51,9 @@ network as your Aeolus manager, or on a subnet the manager knows, skip this: the
 manager finds it without help. Anywhere else, install the small `aeolus-find`
 package. The AP then tells the manager it is there and shows up under New APs.
 It only announces, never joins by itself, and stops once the AP has a manager.
-It finds the manager by the DNS name `aeolus`. From a PC (the AP needs no
+It finds the manager by the DNS name `aeolus`, so add that name to your
+network's DNS with the manager's address, and the AP must reach the manager on
+TCP port 8443. From a PC (the AP needs no
 internet), with the AP's address in place of `192.168.1.1`:
 
 ```
